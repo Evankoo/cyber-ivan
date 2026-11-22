@@ -1,0 +1,145 @@
+{
+  "id": "ACT",
+  "name": "接纳承诺（ACT）",
+  "version": "v0.8.4",
+  "review_every": 4,
+  "summary_every": 20,
+  "stuck_turns": 8,
+  "stuck_turns_by_step": {"3": 12, "i7": 12},
+  "update_check": {"step": "5"},
+  "opening_check": {"step": "1", "turns": 3, "checkpoint": "①"},
+  "track_check": {
+    "field": "track",
+    "values": ["情绪里", "锚点", "相关", "岔开"],
+    "drift": "岔开",
+    "after_checkpoint": "②",
+    "tiers": [
+      "“嗯，（接住他刚说的）。这个跟{anchor}那会儿，有没有点像？”",
+      "“我们刚才在聊{anchor}，现在说到别的了。你今天更想聊哪个？”他选新的，就从新的事重新找具体时刻，日志记 goal_switch；选原来的，新话题记进待聊",
+      "“我发现每次快说到那会儿最难受的地方，我们就聊到别处了。”岔开本身就是材料，记进个案概念化 3c"
+    ]
+  },
+  "question_check": {"max": 1, "exempt_steps": ["i10"]},
+  "rupture_guide": "上一轮他在质疑或骂 AI。这一轮只修关系：接住，问是哪里不对劲（比如“我刚才是不是问得太急了，让你不舒服？”），不带任何新问题；他回应后由他决定聊什么，不回到刚才的问题",
+  "phrase_check_all": [
+    {"pattern": "说了(两|三|好几)遍", "say_instead": "不挑他的话，直接接住他说的"},
+    {"pattern": "如果.{0,15}(被证明|是真的)", "say_instead": "不出假设题，问他现在的感受，或者最近具体的一次"},
+    {"pattern": "感觉好(一)?(点|些|多)了(吗|没)", "say_instead": "“刚才发生了什么？”不以感觉变好为目标"}
+  ],
+  "archive_dirs": ["1-会谈总结", "3-个案夹", "4-测评与练习"],
+  "archive_files": {
+    "2-个案概念化.md": "templates/个案概念化.md",
+    "3-个案夹/我自己.md": "templates/我自己.md",
+    "4-测评与练习/测评记录.md": "templates/测评记录.md",
+    "4-测评与练习/练习记录.md": "templates/练习记录.md",
+    "4-测评与练习/生活实验记录.md": "templates/生活实验记录.md"
+  },
+  "summary_dir": "1-会谈总结",
+  "summary_template": "templates/会谈总结.md",
+  "case_dir": "3-个案夹",
+  "case_template": "templates/个案夹.md",
+  "case_index_file": "2-个案概念化.md",
+  "case_index_row": "| {{name}} | {{date}} | | 未触及 | |",
+  "scale_record_file": "4-测评与练习/测评记录.md",
+  "handoff_extra_fields": ["控制议程状态", "目标"],
+  "guide_entries": [
+    ["1-会谈总结", "每次聊了什么，一次一份"],
+    ["2-个案概念化.md", "按 ACT 的方式对你的整体理解"],
+    ["3-个案夹", "按人整理的议题：一个人一份；和具体某个人无关的都在“我自己”里"],
+    ["4-测评与练习", "自测结果、做过的练习和生活实验"]
+  ],
+  "update_each_session": ["2-个案概念化.md"],
+  "cite_check": {"file": "2-个案概念化.md", "stop": "觉察重点"},
+  "handoff_status_words": {"目标": ["已确认", "讨论中", "没给", "AI 草拟未讨论", "暂停"]},
+  "file_renames": {"4-测评与练习/小行动记录.md": "4-测评与练习/生活实验记录.md"},
+  "heading_renames": {
+    "4-测评与练习/生活实验记录.md": {"小行动记录": "生活实验记录"},
+    "3-个案夹/我自己.md": {"试过的小行动和结果": "试过的生活实验和结果"},
+    "2-个案概念化.md": {
+    "1. 他怎么看自己的问题": "1. 通过 ACT 视角重新表述问题",
+    "1a 原话中的问题和目标": "1a 他原话中对问题的描述",
+    "1b 用 ACT 重新表述": "1b ACT 对问题的重新表述",
+    "2. 最核心、最难受的内在体验": "2. 正在回避或融合的核心体验",
+    "2. 回避的内容：最核心、最难受的内在体验": "2. 正在回避或融合的核心体验",
+    "2. 回避或卷入的最核心体验": "2. 正在回避或融合的核心体验",
+    "3. 用来躲开它们的行为": "3. 经验性回避行为",
+    "3. 用来回避它们的行为": "3. 经验性回避行为",
+    "3a 内部的回避": "3a 内部回避行为",
+    "3b 外显的回避（挖掘清单）": "3b 外显的情绪控制行为（挖掘清单）",
+    "3c 聊天里的回避": "3c 对话中的回避行为",
+    "回避的普遍程度（1 有限 – 5 非常广泛）": "经验性回避的普遍程度（1 有限 – 5 非常广泛）"
+  }},
+  "intake_steps": ["i5", "i6", "i7", "i8", "i9", "i10"],
+  "agenda_count_value": "向AI要办法",
+  "process_check": {"field": "focus", "card_dir": "cards", "require_with": "judgment_card", "switch_field": "focus_switch", "max_switches": 1},
+  "control_check": {
+    "field": "agenda",
+    "none": "无",
+    "quote_field": "agenda_quote",
+    "state_heading": "控制议程状态",
+    "states": ["未触及", "进行中", "已松动"],
+    "default_case": "我自己",
+    "ch_step": "3",
+    "by_step": {
+      "1": "先接一句、不展开（“你想要个办法，我记下了。我想先把今天那一刻看清楚……”），接着把具体时刻做完",
+      "2": "先接一句、不展开（“这个问题先放着，等会儿一起看。先回到那会儿……”），接着把具体时刻做完",
+      "4": "不另起第 3 步：在过程里接住，按这个练习的“当成铲子时”点出来；状态是未触及、他又一直追着要，停下练习转第 3 步",
+      "5": "“今晚那股（他说的感受）可能还会来……带着它们，去（生活实验）。愿意试试吗？”",
+      "整合": "接住，放进④“再来时”里聊"
+    },
+    "weight": {
+      "未触及": "完整做“看他试过的办法”五段；首访第 7 步在这个个案夹做过五段的，不重做，用他说过的办法一两句连回来，按“进行中”做",
+      "进行中": "轻做：一两句把今天的事和他熟悉的那些办法连起来，看他的反应",
+      "已松动": "不做第 3 步：一两句点出来（“是不是又在找铲子了？”），回到过程"
+    }
+  },
+  "rating_check": {
+    "before": "rating_before",
+    "after": "rating_after",
+    "direction": {"解离": "往下", "接纳": "往上", "当下": "往上", "以自我为背景": "往下"}
+  },
+  "integration_check": {
+    "checkpoint": "①",
+    "case_field": "case_folder",
+    "issue_field": "issue",
+    "experiment_field": "life_experiment",
+    "decision_field": "integration",
+    "declined": "不要",
+    "closed_field": "issue_closed",
+    "min_processes": 3,
+    "min_experiments": 1,
+    "quiet_sessions": 2,
+    "step": "整合",
+    "card": "cards/整合.md"
+  },
+  "slot_check": {
+    "steps": ["2", "i5"],
+    "field": "slots",
+    "checkpoint": "②",
+    "required": ["情境", "行为", "短期后果", "长期后果"],
+    "asked": ["想法", "情绪", "身体", "回避或融合最厉害的部分"],
+    "renamed": {"躲开的": "回避或融合最厉害的部分", "回避的内容": "回避或融合最厉害的部分", "回避或卷入最厉害的部分": "回避或融合最厉害的部分"},
+    "renamed_prefix": "回避：",
+    "prefixed": {"回避或融合最厉害的部分": ["回避：", "融合："]},
+    "prefix_renamed": {"卷入：": "融合："},
+    "unknown": "说不出"
+  },
+  "phrase_check": {
+    "steps": ["3", "i7"],
+    "banned": [
+      {"pattern": "有用吗|有没有用|管用吗", "say_instead": "④（这些办法用的那一下是什么样？过后呢？）"},
+      {"pattern": "花掉了|代价|付出了什么", "say_instead": "④的“过后呢？”"},
+      {"pattern": "其实都没用|都没有用吧", "say_instead": "等他自己说"},
+      {"pattern": "你在找一个让", "say_instead": "从①问起（之前你有找过别的办法，让自己……吗？），到⑤再落到感受上"}
+    ]
+  },
+  "log_enums": {
+    "step": ["i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7", "i8", "i9", "i10", "1", "2", "3", "4a", "4b", "4c", "4d", "整合", "5"],
+    "agenda": ["无", "生活里", "向AI要办法"],
+    "track": ["情绪里", "锚点", "相关", "岔开"],
+    "turn_process": ["", "接纳", "解离", "当下", "以自我为背景", "价值", "承诺行动"],
+    "focus": ["接纳", "解离", "当下", "以自我为背景", "价值", "承诺行动"],
+    "integration": ["要", "不要"],
+    "ch_move": ["", "拿出来看", "指出模式", "停下来看当下", "隐喻"]
+  }
+}
