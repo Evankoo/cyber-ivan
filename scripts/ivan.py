@@ -22,7 +22,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-PROTOCOL_VERSION = "v0.8.4"
+PROTOCOL_VERSION = "v0.8.6"
 DEFAULT_SCHOOL = "ACT"
 DEFAULT_AI_NAME = "伊万"
 DATA_DIR_NAME = "赛博伊万"
@@ -466,20 +466,31 @@ def turn_counters(turns: list, sc: dict) -> dict:
     if check and turns and (step in check["steps"] or turns[-1].get(check["field"])):
         merged = {}
         backfilled = []
+        mode_field = check.get("mode_field")
+        active_mode = ""
         for t in turns:
             # 快看的场景（scene 不是 1）不算进锚点场景的各项
             if str(t.get("scene", "1") or "1") != "1":
                 continue
+            if mode_field and t.get(mode_field):
+                active_mode = str(t[mode_field])
             for k, v in (t.get(check["field"]) or {}).items():
                 k = check.get("renamed", {}).get(k, k)
                 if str(v).strip():
                     if merged.get(k) == check["unknown"] and v != check["unknown"] and k not in backfilled:
                         backfilled.append(k)
                     merged[k] = v
-        missing = [k for k in check["required"] if k not in merged or merged[k] == check["unknown"]]
-        missing += [k for k in check["asked"] if k not in merged]
+        if step in check.get("intake_only_default_steps", []):
+            active_mode = ""
+        mode_spec = check.get("modes", {}).get(active_mode)
+        req = mode_spec["required"] if mode_spec else check["required"]
+        ask = mode_spec["asked"] if mode_spec else check["asked"]
+        missing = [k for k in req if k not in merged or merged[k] == check["unknown"]]
+        missing += [k for k in ask if k not in merged]
         result["slots"] = merged
         result["slots_missing"] = missing
+        if active_mode:
+            result["anchor_mode"] = active_mode
         if backfilled:
             result["slots_backfilled"] = backfilled
     return result
@@ -735,6 +746,9 @@ def record_turn(sid: str, entry: dict) -> dict:
         if field in entry and entry[field] not in allowed:
             fail(f"{field} 只能是：" + "、".join(a or "（空）" for a in allowed))
     check = sc.get("slot_check")
+    if check and check.get("mode_field") and entry.get(check["mode_field"]) in check.get("modes", {}) \
+            and str(entry.get("step", "")) in check.get("intake_only_default_steps", []):
+        fail(f"首访 {entry.get('step')} 要完整细看一个具体场景，不用精简锚点模式（{entry[check['mode_field']]}）")
     if check and check["field"] in entry:
         slots = entry[check["field"]]
         if not isinstance(slots, dict) or not all(isinstance(v, str) for v in slots.values()):
@@ -848,7 +862,9 @@ def record_turn(sid: str, entry: dict) -> dict:
             result["rating_change"] = f"只有练习后的分数 {after}，练习前没问；会谈总结如实写"
         else:
             moved = "没变" if after == before else ("往上" if after > before else "往下")
-            verdict = "往做到的方向变了" if moved == way else ("没变，照实记" if moved == "没变" else "往反方向走了，照实记，不评价")
+            verdict = ("往做到的方向变了" if moved == way else
+                       ("没变，照实记" if moved == "没变" else
+                        "往反方向走了，照实记，不评价；停一下问一句刚才做的时候是什么让它更紧或更烦了，换个不硬碰它的路子，记进概念化"))
             result["rating_change"] = f"{focus}：练习前 {before} → 练习后 {after}，{verdict}"
     ic = sc.get("integration_check")
     if ic and str(entry.get("checkpoint", "")).startswith(ic["checkpoint"] + "通过") \
