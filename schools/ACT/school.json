@@ -1,7 +1,7 @@
 {
   "id": "ACT",
   "name": "接纳承诺（ACT）",
-  "version": "v0.8.10",
+  "version": "v0.8.11",
   "review_every": 4,
   "summary_every": 20,
   "stuck_turns": 8,
@@ -134,6 +134,7 @@
   },
   "feeling_check": {"steps": ["3", "i7"], "field": "ch_feeling", "turns": 3},
   "analysis_label": {"fields": ["note", "layer_flags"], "prefix": "（赛博伊万的分析）"},
+  "concept_check": {"file": "2-个案概念化.md", "reformulation": {"section": "1b ACT 对问题的重新表述", "labels": ["躲的心里体验：", "做了什么：", "当下怎样：", "对在乎的事的影响："], "ok": ["会话记录/", "待补", "说不出"]}, "results_table": {"section": "3b 外显的情绪控制行为（挖掘清单）", "columns": [1, 2], "ok": ["\"", "“", "「", "'", "‘", "推断", "说不出", "待补"]}, "banned": [{"pattern": "他(已经|都|也)?(认了|承认|认下|认可了这)", "say": "他只是附和 AI 的说法时，照实写成“AI 说……，他回‘……’”，把握标低；他自己说出来的才算他的看法"}], "no_ai_friction": {"sections": ["3c 对话中的回避行为", "3d 回避或难以忍受的情境", "经验性回避的普遍程度（1 有限 – 5 非常广泛）"], "pattern": "问得|追问|问烦|连着问|反复问|不想(跟你)?聊|划边界|嫌", "say": "他拒绝聊某个话题、说 AI 问得烦，是边界和对 AI 的反馈，不是回避：写进 6b“他和 AI 之间”；是 AI 问太密造成的，写进第 5 部分的 AI 自我觉察"}, "review": {"section": "10. 回顾记录", "prefixes": ["- 回顾", "- 整合"], "empty": ["无", "无。", "待补"], "say": "第 10 部分只在定期回顾和议题整合时写，每条以“- 回顾 会话编号：”或“- 整合 议题：”开头；平时会谈的内容写进个案夹、目标表和对应部分"}, "self_note": "AI 自我觉察："},
   "phrase_check": {
     "steps": ["3", "i7"],
     "banned": [

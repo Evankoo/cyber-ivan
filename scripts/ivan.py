@@ -22,7 +22,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-PROTOCOL_VERSION = "v0.8.10"
+PROTOCOL_VERSION = "v0.8.11"
 DEFAULT_SCHOOL = "ACT"
 DEFAULT_AI_NAME = "伊万"
 DATA_DIR_NAME = "赛博伊万"
@@ -400,7 +400,7 @@ def uncited_lines(text: str, stop: str) -> list:
         if s.startswith("|"):
             if not "".join(c.strip() for c in s.strip("|").split("|")):
                 continue
-        elif re.match(r"^[^：:]{0,16}[：:]\s*$", body) or re.fullmatch(r"(待补|未观察到|没给|无)[。]?", body) \
+        elif re.match(r"^[^：:]{0,16}[：:]\s*(待补|说不出)?[。]?$", body) or re.fullmatch(r"(待补|未观察到|没给|无)[。]?", body) \
                 or re.fullmatch(r"未触及（.*建立）", body) or body.startswith("已移到个案夹"):
             continue
         if f"{TRANSCRIPT_DIR}/" not in s:  # 推断也要引它依据的那几轮
@@ -1058,6 +1058,11 @@ def cmd_end(args) -> None:
             lack = uncited_lines((d / cite["file"]).read_text(encoding="utf-8"), cite["stop"])
             if lack:
                 warnings.append(f"{cite['file']} 里有 {len(lack)} 条没带依据〔会话编号#轮次〕，比如：" + "；".join(lack[:3]))
+            cc = load_school(school_id).get("concept_check")
+            if cc and (d / cc["file"]).exists():
+                probs = concept_problems((d / cc["file"]).read_text(encoding="utf-8"), cc)
+                if probs:
+                    warnings.append(f"{cc['file']} 没过写法检查，用 ivan.py write 改好再结束：" + "；".join(probs[:4]))
         sc = load_school(school_id)
         touched = sorted({e["case_folder"] for e in session_events(args.session)
                           if e.get("event") == "turn" and e.get("case_folder")})
@@ -1105,9 +1110,107 @@ def cmd_open(args) -> None:
     out({"ok": True, "path": str(target), "opened": True})
 
 
+def section_body(lines: list, title: str):
+    """返回 (起始行号, 结束行号)：标题正好是 title 的那一节，到下一个同级或更高级标题为止；没有返回 None。"""
+    start = level = None
+    for i, line in enumerate(lines):
+        h = heading(line.strip())
+        if not h:
+            continue
+        if start is None and h[1] == title:
+            start, level = i, h[0]
+        elif start is not None and h[0] <= level:
+            return start + 1, i
+    return (start + 1, len(lines)) if start is not None else None
+
+
+def normalize_concept(text: str, cc: dict) -> str:
+    """AI 自我觉察那一行紧贴在表格下面时，Markdown 会把它当成表格的一行；前面补一个空行。"""
+    lines = text.split("\n")
+    out_lines = []
+    for line in lines:
+        if line.strip().startswith(cc.get("self_note", "AI 自我觉察：")) and out_lines and out_lines[-1].strip().startswith("|"):
+            out_lines.append("")
+        out_lines.append(line)
+    return "\n".join(out_lines)
+
+
+def concept_problems(text: str, cc: dict) -> list:
+    """个案概念化的写法检查：不合格的地方逐条列出，怎么改也写清楚。"""
+    lines = text.split("\n")
+    probs = []
+    rf = cc.get("reformulation")
+    if rf:
+        rng = section_body(lines, rf["section"])
+        if rng is None:
+            probs.append(f"找不到小节“{rf['section']}”")
+        else:
+            body = [re.sub(r"^[-*]\s*", "", l.strip()) for l in lines[rng[0]:rng[1]]]
+            for label in rf["labels"]:
+                hit = [b for b in body if b.startswith(label)]
+                if not hit:
+                    probs.append(f"1b 缺“{label}”这一行：1b 要分四行写（" + "、".join(rf["labels"]) + "），说不清的写“待补”，不拼凑")
+                    continue
+                value = hit[0][len(label):].strip()
+                if not value or not any(k in value for k in rf["ok"]):
+                    probs.append(f"1b“{label}”要带依据〔会话编号#轮次〕，没问到就写“待补”：{hit[0][:40]}")
+    rt = cc.get("results_table")
+    if rt:
+        rng = section_body(lines, rt["section"])
+        if rng:
+            rows = [l.strip() for l in lines[rng[0]:rng[1]] if l.strip().startswith("|")]
+            for row in rows[2:]:
+                cells = [c.strip() for c in row.strip("|").split("|")]
+                for ci in rt["columns"]:
+                    cell = cells[ci] if ci < len(cells) else ""
+                    if not any(k in cell for k in rt["ok"]):
+                        probs.append(f"挖掘清单这一行的结果不是他的原话：{row[:50]}；他说过的加引号写原话，没说过的写“推断”或“说不出”")
+                        break
+    for b in cc.get("banned", []):
+        m = re.search(b["pattern"], text)
+        if m:
+            probs.append(f"不写“{m.group(0)}”：" + b["say"])
+    nf = cc.get("no_ai_friction")
+    if nf:
+        for title in nf["sections"]:
+            rng = section_body(lines, title)
+            if not rng:
+                continue
+            for l in lines[rng[0]:rng[1]]:
+                m = re.search(nf["pattern"], l)
+                if m and "向 AI 要办法" not in l:
+                    probs.append(f"“{title}”里有“{m.group(0)}”：" + nf["say"])
+                    break
+    rv = cc.get("review")
+    if rv:
+        rng = section_body(lines, rv["section"])
+        if rng:
+            for l in lines[rng[0]:rng[1]]:
+                s = l.strip()
+                if not s or s in rv["empty"] or s.startswith(">"):
+                    continue
+                if not any(s.startswith(p) for p in rv["prefixes"]):
+                    probs.append(f"第 10 部分有不是回顾或整合的条目：{s[:40]}；" + rv["say"])
+                    break
+    return probs
+
+
+def check_concept(target: Path, text: str) -> str:
+    """写个案概念化前先整理、再检查；不合格就拒绝写入。"""
+    s = load_settings()
+    cc = load_school(s["school"]).get("concept_check")
+    if not cc or target.name != cc["file"]:
+        return text
+    text = normalize_concept(text, cc)
+    probs = concept_problems(text, cc)
+    if probs:
+        fail("个案概念化没写进去，下面这些要先改（规则在 schools/ACT/archive.md“写法检查”）：" + "；".join(probs))
+    return text
+
+
 def cmd_write(args) -> None:
     target = safe_target(args.path, load_settings())
-    atomic_write(target, link_citations(read_stdin_or_file(args.file), target))
+    atomic_write(target, check_concept(target, link_citations(read_stdin_or_file(args.file), target)))
     out({"ok": True, "written": str(target)})
 
 
@@ -1154,7 +1257,7 @@ def cmd_append(args) -> None:
         text = append_to_section(old, args.section.strip().lstrip("#").strip(), content)
     else:
         text = old.rstrip("\n") + "\n\n" + content.strip("\n") + "\n"
-    atomic_write(target, text)
+    atomic_write(target, check_concept(target, text))
     out({"ok": True, "appended": str(target), "section": args.section or ""})
 
 
