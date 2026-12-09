@@ -1,7 +1,7 @@
 {
   "id": "ACT",
   "name": "接纳承诺（ACT）",
-  "version": "v0.8.6",
+  "version": "v0.8.10",
   "review_every": 4,
   "summary_every": 20,
   "stuck_turns": 8,
@@ -70,6 +70,7 @@
     "回避的普遍程度（1 有限 – 5 非常广泛）": "经验性回避的普遍程度（1 有限 – 5 非常广泛）"
   }},
   "intake_steps": ["i5", "i6", "i7", "i8", "i9", "i10"],
+  "intake_optional_steps": ["i9"],
   "agenda_count_value": "向AI要办法",
   "process_check": {"field": "focus", "card_dir": "cards", "require_with": "judgment_card", "switch_field": "focus_switch", "max_switches": 1},
   "control_check": {
@@ -131,6 +132,8 @@
     "prefix_renamed": {"卷入：": "融合："},
     "unknown": "说不出"
   },
+  "feeling_check": {"steps": ["3", "i7"], "field": "ch_feeling", "turns": 3},
+  "analysis_label": {"fields": ["note", "layer_flags"], "prefix": "（赛博伊万的分析）"},
   "phrase_check": {
     "steps": ["3", "i7"],
     "banned": [

@@ -22,7 +22,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-PROTOCOL_VERSION = "v0.8.6"
+PROTOCOL_VERSION = "v0.8.10"
 DEFAULT_SCHOOL = "ACT"
 DEFAULT_AI_NAME = "伊万"
 DATA_DIR_NAME = "赛博伊万"
@@ -436,6 +436,9 @@ def ensure_school_files(school_id: str) -> list:
     return created
 
 
+STUCK_HINT = '卡住提醒：第 {step} 步已连续停了 {same} 轮。不做段落总结，也不说出来；从这三种里挑一种往下走：①收窄，挑他说过最重的一句，只聊这一句；②问他："聊到这儿，你觉得最想弄清楚的是哪一块？"；③先放下，写进待聊清单，往下一步走'
+
+
 def turn_counters(turns: list, sc: dict) -> dict:
     """段落总结、同一步停留、要办法次数、具体时刻各项的检查，都按本次会谈已记的轮次算。"""
     every = sc.get("summary_every", 20)
@@ -452,13 +455,12 @@ def turn_counters(turns: list, sc: dict) -> dict:
             break
         same += 1
     stuck = sc.get("stuck_turns_by_step", {}).get(step, stuck)
-    reason = ""
-    if since >= every:
-        reason = f"距上次段落总结已 {since} 轮"
-    elif step and same >= stuck and since >= stuck:
-        reason = f"第 {step} 步已连续停了 {same} 轮"
+    reason = f"距上次段落总结已 {since} 轮" if since >= every else ""
     result = {"turns_since_summary": since, "summary_due": bool(reason), "summary_reason": reason,
               "same_step_turns": same}
+    # 同一步停久了不再触发段落总结，只给 AI 一条不说出口的提醒；到点那一轮给一次，之后每再停这么多轮再给一次
+    if step and same >= stuck and same % stuck == 0:
+        result["stuck_hint"] = STUCK_HINT.format(step=step, same=same)
     value = sc.get("agenda_count_value")
     if value:
         result["agenda_count"] = sum(1 for t in turns if t.get("agenda") == value)
@@ -889,6 +891,18 @@ def record_turn(sid: str, entry: dict) -> dict:
         if new and load_settings().get("check_updates", True) is not False:
             result["update_note"] = ("在收尾里照着说一句：“赛博伊万有新版本了（" + new["version"] + "）：" + new["notes"]
                                      + "想更新就说一声‘更新’，你之前的记录都不会动。”他说“更新”再运行 ivan.py update")
+    al = sc.get("analysis_label")
+    if al:
+        bad = [f for f in al["fields"] if str(entry.get(f, "")).strip() and not str(entry[f]).strip().startswith(al["prefix"])]
+        if bad:
+            result["analysis_label_warning"] = ("、".join(bad) + " 没以“" + al["prefix"] + "”开头。有的 AI 软件会把这些显示给他看："
+                                                "下一轮起写成“" + al["prefix"] + "……”，一两句大白话，不评判；分析也不要写进回复正文")
+    fc = sc.get("feeling_check")
+    if fc and str(entry.get("step", "")) in fc["steps"]:
+        here = [t for t in turns + [record] if str(t.get("step", "")) == str(entry.get("step", ""))]
+        if len(here) >= fc["turns"] and not any(t.get(fc["field"]) for t in here):
+            result["ch_feeling_warning"] = (f"这一步已经 {len(here)} 轮，还没问到他心里的体验。下一轮先别问办法，"
+                                            "问他那个目标没做到时心里是什么滋味；拿到了在那一轮日志写 " + fc["field"])
     qc = sc.get("question_check")
     if qc and not entry.get("block_summary") and risk != "高" and str(entry.get("step", "")) not in qc["exempt_steps"]:
         q = entry["ai"].count("？") + entry["ai"].count("?")
@@ -1004,7 +1018,9 @@ def cmd_end(args) -> None:
         if lack:
             fail("通用首访还有这些步骤没记过日志，不能加 --general-done：" + "、".join(lack) + "；没做完就不加，下次从这里接着")
     if args.intake_complete:
-        lack = [s for s in load_school(school_id).get("intake_steps", []) if s not in logged_steps(school_id)]
+        school = load_school(school_id)
+        optional = set(school.get("intake_optional_steps", []))
+        lack = [s for s in school.get("intake_steps", []) if s not in optional and s not in logged_steps(school_id)]
         if lack:
             fail("流派首访还有这些步骤没记过日志，不能加 --intake-complete：" + "、".join(lack) + "；没做完就不加，下次从这里接着")
     end_event = {"event": "session_end", "ts": now()}
