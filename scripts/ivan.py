@@ -9,7 +9,6 @@
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import os
 import re
@@ -17,12 +16,10 @@ import secrets
 import subprocess
 import sys
 import tempfile
-import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 
-PROTOCOL_VERSION = "v0.8.11"
+PROTOCOL_VERSION = "v0.8.14"
 DEFAULT_SCHOOL = "ACT"
 DEFAULT_AI_NAME = "伊万"
 DATA_DIR_NAME = "赛博伊万"
@@ -44,16 +41,6 @@ SCHOOLS_DIR = SKILL_DIR / "schools"
 
 
 HOMES_FILE = Path.home() / ".config" / "cyber-ivan" / "homes.json"
-
-# 检查更新：先连 GitHub，连不上换 jsDelivr 镜像。只读版本文件，不发送任何内容。
-# 测试时用环境变量 CYBER_IVAN_UPDATE_SOURCE 换成别的地址模板
-UPDATE_SOURCES = (
-    "https://raw.githubusercontent.com/Evankoo/cyber-ivan/{ref}/{path}",
-    "https://cdn.jsdelivr.net/gh/Evankoo/cyber-ivan@{ref}/{path}",
-    "https://fastly.jsdelivr.net/gh/Evankoo/cyber-ivan@{ref}/{path}",
-)
-RELEASE_FILE = "release.json"
-UPDATE_STATE_FILE = ".update-check.json"
 
 
 def home() -> Path:
@@ -419,6 +406,25 @@ def ensure_school_files(school_id: str) -> list:
         if (d / old).exists() and not (d / new).exists():
             (d / old).rename(d / new)
             created.append(f"{old} → {new}（旧文件名已换成新文件名）")
+    for rel, moves in sc.get("section_moves", {}).items():
+        if not (d / rel).exists():
+            continue
+        for section, dest in moves.items():
+            lines = (d / rel).read_text(encoding="utf-8").split("\n")
+            rng = section_body(lines, section)
+            if not rng:
+                continue
+            body = lines[rng[0]:rng[1]]
+            target = d / dest
+            if target.exists():  # 已经搬过：只补那边还没有的行，不覆盖
+                have = target.read_text(encoding="utf-8").rstrip("\n")
+                known = have.split("\n")
+                text = "\n".join([have] + [l for l in body if l.strip() and l not in known]) + "\n"
+            else:
+                text = f"# {section}\n\n" + "\n".join(body).strip("\n") + "\n"
+            atomic_write(target, text)  # 先写新文件，再从旧文件里删
+            atomic_write(d / rel, "\n".join(lines[:rng[0] - 1] + lines[rng[1]:]).rstrip("\n") + "\n")
+            created.append(f"{rel} 的“{section}” → {dest}")
     for rel, tpl in sc["archive_files"].items():
         if not (d / rel).exists():
             atomic_write(d / rel, school_template(school_id, tpl))
@@ -547,7 +553,7 @@ def write_guide(school_id: str) -> None:
               f"| [{TRANSCRIPT_DIR}/](<{TRANSCRIPT_DIR}/>) | 每次聊天的逐轮记录，能直接读；档案里的依据链接跳到这里 |",
               "| 会话/ | 程序用的原始记录，不用打开 |",
               "| 设置.json | 程序用的设置，不用打开 |",
-              "| 待发送/ | 你说\"提交\"后生成的压缩包，发给伊万本人 |"]
+              "| 待发送/ | 你说\"导出\"或\"提交\"后生成的压缩包，可自行留存或按需分享 |"]
     atomic_write(h / GUIDE_FILE, "\n".join(lines) + "\n")
 
 
@@ -618,7 +624,6 @@ def cmd_status(args) -> None:
         "pending_submissions": sorted(p.name for p in (h / "待发送").glob("*.zip")),
         "summary_every": sc.get("summary_every", 20),
         "created_files": created,
-        "update_available": check_update(s),
     })
 
 
@@ -883,14 +888,6 @@ def record_turn(sid: str, entry: dict) -> dict:
                     "就先问他要不要一起回头看看这一路，日志写 integration：要 / 不要；要就按整合卡做（step 写“整合”）")
     if ic and str(entry.get("step", "")) == ic["step"] and not any(str(t.get("step", "")) == ic["step"] for t in turns):
         result["integration_card"] = school_card(school_id, ic["card"])
-    uc = sc.get("update_check")
-    if uc and session_type == "后续会谈" and str(entry.get("step", "")) == uc["step"] \
-            and not any(str(t.get("step", "")) == uc["step"] for t in turns) \
-            and all(t.get("risk", "无") == "无" for t in all_turns):
-        new = newer_release(load_update_state().get("latest"))
-        if new and load_settings().get("check_updates", True) is not False:
-            result["update_note"] = ("在收尾里照着说一句：“赛博伊万有新版本了（" + new["version"] + "）：" + new["notes"]
-                                     + "想更新就说一声‘更新’，你之前的记录都不会动。”他说“更新”再运行 ivan.py update")
     al = sc.get("analysis_label")
     if al:
         bad = [f for f in al["fields"] if str(entry.get(f, "")).strip() and not str(entry[f]).strip().startswith(al["prefix"])]
@@ -1149,11 +1146,15 @@ def concept_problems(text: str, cc: dict) -> list:
             for label in rf["labels"]:
                 hit = [b for b in body if b.startswith(label)]
                 if not hit:
-                    probs.append(f"1b 缺“{label}”这一行：1b 要分四行写（" + "、".join(rf["labels"]) + "），说不清的写“待补”，不拼凑")
+                    probs.append(f"1b 缺“{label}”这一行：1b 分" + "、".join(l.rstrip("：") for l in rf["labels"]) + "各写一句，没问到的写“待补”，不拼凑")
                     continue
                 value = hit[0][len(label):].strip()
                 if not value or not any(k in value for k in rf["ok"]):
                     probs.append(f"1b“{label}”要带依据〔会话编号#轮次〕，没问到就写“待补”：{hit[0][:40]}")
+                    continue
+                form = rf.get("forms", {}).get(label)
+                if form and not re.match(r"待补|说不出", value) and not re.search(form, value):
+                    probs.append(f"1b“{label}”没按句式写（archive.md“1b 的写法”）：{hit[0][:40]}")
     rt = cc.get("results_table")
     if rt:
         rng = section_body(lines, rt["section"])
@@ -1415,123 +1416,12 @@ def cmd_submit(args) -> None:
         meta = {"user_code": s["user_code"], "sessions": chosen, "schools": schools,
                 "current_school": s["school"], "protocol_version": PROTOCOL_VERSION, "packed_at": now()}
         z.writestr("提交说明.json", json.dumps(meta, ensure_ascii=False, indent=2))
-    # 还没有接收端：只打包，由用户把压缩包发给伊万本人。
+    # 只做本地打包，由用户自行决定留存或分享给信任的人/专业咨询师。
     result = {"ok": True, "package": str(zpath), "sessions": chosen, "schools": schools,
-              "next": "请把这个压缩包发给伊万本人"}
+              "next": "压缩包已生成，可自行留存或按需分享给信任的人/专业咨询师"}
     if logged:
         result["logged_turn"] = logged
     out(result)
-
-
-def version_tuple(v: str) -> tuple:
-    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
-
-
-def fetch_update_file(path: str, ref: str, timeout: float, first=None):
-    """按顺序试各个地址，返回 (内容, 用上的地址模板)；都连不上返回 (None, None)"""
-    override = os.environ.get("CYBER_IVAN_UPDATE_SOURCE")
-    sources = (override,) if override else UPDATE_SOURCES
-    if first in sources:
-        sources = (first,) + tuple(s for s in sources if s != first)
-    for src in sources:
-        url = src.format(ref=urllib.parse.quote(ref), path=urllib.parse.quote(path))
-        try:
-            with urllib.request.urlopen(url, timeout=timeout) as r:
-                return r.read(), src
-        except (OSError, ValueError):
-            continue
-    return None, None
-
-
-def read_release(data):
-    try:
-        r = json.loads(data.decode("utf-8"))
-        r["version"], r["files"]
-        return r
-    except (ValueError, KeyError, TypeError, UnicodeDecodeError, AttributeError):
-        return None
-
-
-def load_update_state() -> dict:
-    try:
-        return read_json(home() / UPDATE_STATE_FILE)
-    except (OSError, ValueError):
-        return {}
-
-
-def newer_release(latest):
-    if latest and version_tuple(latest.get("version")) > version_tuple(PROTOCOL_VERSION):
-        return latest
-    return None
-
-
-def check_update(s: dict):
-    """每天最多上网查一次；返回比当前新的版本（版本号和一句改了什么），没有或查不到返回 None"""
-    if s.get("check_updates", True) is False:
-        return None
-    state = load_update_state()
-    if state.get("checked_on") != today():
-        data, _ = fetch_update_file(RELEASE_FILE, "main", 3)
-        r = read_release(data) if data else None
-        if r:
-            state["latest"] = {"version": r["version"], "notes": r.get("notes", "")}
-        state["checked_on"] = today()
-        write_json(home() / UPDATE_STATE_FILE, state)
-    return newer_release(state.get("latest"))
-
-
-def in_git_checkout(path: Path) -> bool:
-    return any((p / ".git").exists() for p in (path, *path.parents))
-
-
-def cmd_update(args) -> None:
-    if args.off or args.on:
-        s = load_settings()
-        s["check_updates"] = bool(args.on)
-        write_json(settings_path(), s)
-        out({"ok": True, "check_updates": s["check_updates"]})
-        return
-    if in_git_checkout(SKILL_DIR):
-        fail(f"{SKILL_DIR} 是开发用的目录（在 git 仓库里），不在这里更新")
-    data, src = fetch_update_file(RELEASE_FILE, "main", 10)
-    r = read_release(data) if data else None
-    if not r:
-        fail("连不上更新地址，这次没有更新；原来的版本照常能用")
-    if not newer_release(r):
-        out({"ok": True, "updated": False, "version": PROTOCOL_VERSION, "latest": r["version"]})
-        return
-    # 先全部下载、逐个校验，全部对上才写进 skill 文件夹
-    downloaded = {}
-    for rel, digest in r["files"].items():
-        target = (SKILL_DIR / rel).resolve()
-        if rel.startswith(("/", "\\")) or ".." in Path(rel).parts or SKILL_DIR not in target.parents:
-            fail(f"版本文件里有不合法的路径：{rel}，这次没有更新")
-        body, src = fetch_update_file(rel, r["version"], 20, first=src)
-        if body is None or hashlib.sha256(body).hexdigest() != digest:
-            fail(f"{rel} 下载不完整或校验没对上，这次没有更新；原来的版本照常能用")
-        downloaded[rel] = body
-    old = {}
-    try:
-        old = read_json(SKILL_DIR / RELEASE_FILE).get("files", {})
-    except (OSError, ValueError, AttributeError):
-        pass
-    for rel, body in downloaded.items():
-        target = SKILL_DIR / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".tmp-")
-        with os.fdopen(fd, "wb") as f:
-            f.write(body)
-        os.replace(tmp, target)
-    # 上一版有、这一版没有的文件删掉；只删上一版版本文件里列过的
-    removed = [rel for rel in old if rel not in downloaded and (SKILL_DIR / rel).is_file()]
-    for rel in removed:
-        (SKILL_DIR / rel).unlink()
-    write_json(SKILL_DIR / RELEASE_FILE, r)
-    state = load_update_state()
-    state.update({"checked_on": today(), "latest": {"version": r["version"], "notes": r.get("notes", "")}})
-    write_json(home() / UPDATE_STATE_FILE, state)
-    out({"ok": True, "updated": True, "from": PROTOCOL_VERSION, "to": r["version"], "files": len(downloaded),
-         "removed": removed, "say": "更新好了。关掉这个窗口重新打开，就是新版本。"})
 
 
 def main() -> None:
@@ -1598,14 +1488,10 @@ def main() -> None:
     p.add_argument("--top3")
     p.add_argument("--top1")
 
-    p = sub.add_parser("submit")
+    p = sub.add_parser("submit", aliases=["export"])
     p.add_argument("--session")
     p.add_argument("--last", type=int)
     p.add_argument("--turn-file", help=f"这一轮的日志 JSON（ai 里写 {PACKAGE_PLACEHOLDER}）；写 - 表示从标准输入读")
-
-    p = sub.add_parser("update", help="检查并更新到新版本；--off / --on 关掉或打开每天的检查")
-    p.add_argument("--off", action="store_true")
-    p.add_argument("--on", action="store_true")
 
     p = sub.add_parser("correct")
     p.add_argument("--session", required=True)
@@ -1618,7 +1504,7 @@ def main() -> None:
     {
         "status": cmd_status, "setup": cmd_setup, "switch-school": cmd_switch_school, "rename": cmd_rename,
         "start": cmd_start, "log": cmd_log, "handoff": cmd_handoff, "end": cmd_end, "write": cmd_write, "append": cmd_append, "open": cmd_open,
-        "new-case": cmd_new_case, "score": cmd_score, "submit": cmd_submit, "correct": cmd_correct, "update": cmd_update,
+        "new-case": cmd_new_case, "score": cmd_score, "submit": cmd_submit, "export": cmd_submit, "correct": cmd_correct,
     }[args.cmd](args)
 
 
